@@ -91,14 +91,6 @@ function handedFilesLine(
   return `Files handed on, kept for ${seatTool("steer_crewmate")} files_from ${task.key || task.id}: ${named}.`;
 }
 
-type TurnOptions = {
-  announce?: boolean;
-  rows?: readonly InboxRow[];
-  lead?: string;
-  /** The turn may go on with work an earlier one was cut in (`CrewLane.carryOn`), so it is never quiet. */
-  carriesOn?: boolean;
-};
-
 /**
  * A crewmate's turn from its first prompt to its end (docs/report-sort.md,
  * docs/inbox.md): running and confirming it, reading its report, sorting
@@ -216,7 +208,7 @@ export class CrewTurns {
     text: string,
     inboxIds: number[] = [],
     images?: TurnImage[],
-    options: TurnOptions = {},
+    options: { announce?: boolean; rows?: readonly InboxRow[]; lead?: string } = {},
   ): Promise<void> {
     return inTaskWords(task, () => this.turnInWords(task, text, inboxIds, images, options));
   }
@@ -226,7 +218,7 @@ export class CrewTurns {
     text: string,
     inboxIds: number[],
     images: TurnImage[] | undefined,
-    options: TurnOptions,
+    options: { announce?: boolean; rows?: readonly InboxRow[]; lead?: string },
   ): Promise<void> {
     // Use on (docs/subscriptions-tab.md) now leaves the project out of this account, or the crew's
     // approval mode its backend (`approvalLeftOut`): no turn; its rows go back unspent and the
@@ -240,7 +232,7 @@ export class CrewTurns {
     const leading = this.core.sessions.claimConversationRestart(task.id, inboxIds);
     let laneIds = inboxIds;
     let ids = [...leading.map((row) => row.id), ...laneIds];
-    this.beginTurn(task, ids, options.carriesOn);
+    this.beginTurn(task, ids);
     // A report the last turn made before it stopped short is named once,
     // after a renewed conversation's reason, so the crewmate checks and
     // reports again instead of redoing the work.
@@ -472,12 +464,7 @@ export class CrewTurns {
   }
 
   /** Reset every per-turn buffer before either host- or provider-initiated work. */
-  private beginTurn(
-    task: TaskRuntime,
-    inboxIds: number[] = [],
-    carriesOn = false,
-    continuation = false,
-  ): void {
+  private beginTurn(task: TaskRuntime, inboxIds: number[] = [], continuation = false): void {
     task.turn.begin(inboxIds, continuation);
     task.currentTurnText = "";
     task.turnReport = undefined;
@@ -505,9 +492,9 @@ export class CrewTurns {
     // A quiet look (docs/report-sort.md, "The quiet look") leaves the task as
     // it was: its idle episode, its check-back and the gate that times it,
     // and whatever its last report declared all stand, until a report or
-    // another row makes the look an ordinary turn (`endQuietTurn`). A turn that
-    // reads only a priority notice leaves it so too (`priorityNotice.ts`).
-    const quiet = !continuation && !carriesOn && this.movesNothing(inboxIds);
+    // a row that moves the task makes it an ordinary turn (`endQuietTurn`). A
+    // priority notice's turn leaves it so too (`priorityNotice.ts`).
+    const quiet = !continuation && this.movesNothing(inboxIds);
     const reads = (is: (row: InboxRow) => boolean) =>
       quiet
         ? inboxIds.find((id) => {
@@ -567,8 +554,8 @@ export class CrewTurns {
   }
 
   /**
-   * The quiet turn did more than read: the crewmate reported, or another
-   * row joined its turn. From here it is an ordinary turn, which moves the task
+   * The quiet turn did more than read: the crewmate reported, or a row that
+   * moves the task joined its turn. From here it is an ordinary turn, which moves the task
    * as any turn does.
    */
   private endQuietTurn(task: TaskRuntime, inboxIds: number[]): void {
@@ -695,7 +682,7 @@ export class CrewTurns {
       task.turn.adoptPrompt(inboxIds);
       return;
     }
-    this.beginTurn(task, inboxIds, false, true);
+    this.beginTurn(task, inboxIds, true);
     // Its computer is being updated: the turn it began there stops too.
     this.core.updates.turnBegan(task);
   }

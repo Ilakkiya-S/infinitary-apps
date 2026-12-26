@@ -1,6 +1,7 @@
 import { englishOf, said } from "@shared/i18n/said";
 import type { InboxRow } from "../storage/inboxStore";
 import type { CrewCore } from "./crewCore";
+import { carriesWorkOn, mayCarryWorkOn } from "./crewFacts";
 import { CONTEXT_CONTINUE_TEXT, type CrewRenewals } from "./crewRenewals";
 import { inTaskWords, type TaskRuntime } from "./crewRuntime";
 import { isPriorityNotice } from "./priorityNotice";
@@ -43,9 +44,12 @@ export class CrewLane {
     // An ordinary turn ends every wait as it begins, so with none standing the
     // work it was cut in may go on in this one: a notice it reads never makes
     // it quiet, which would drop its closing words.
-    const carriesOn = !this.core.options.tasks.turns.waitStands(task.id);
+    if (!this.core.options.tasks.turns.waitStands(task.id))
+      for (const row of this.core.options.inbox.allFor(task.id))
+        if (mayCarryWorkOn(row) && !carriesWorkOn(row))
+          this.core.options.inbox.revise(row.id, { facts: { ...row.facts, carriesOn: true } });
     if (this.core.facts.deliverableRows(task.id, this.core.now()).length > 0)
-      this.deliverPendingToTask(task, { carriesOn });
+      this.deliverPendingToTask(task);
     else if (!task.turn.busy && !task.turn.closing)
       void this.core.turns.runTurn(task, CONTEXT_CONTINUE_TEXT);
   }
@@ -62,17 +66,11 @@ export class CrewLane {
    * newest (`QUEUED_GUIDANCE_FOLD`, INF-1137). Rows are marked in-flight
    * here and acknowledged at the turn's end (runTurn -> turnComplete).
    */
-  deliverPendingToTask(
-    task: TaskRuntime,
-    options: { announce?: boolean; carriesOn?: boolean } = {},
-  ): void {
+  deliverPendingToTask(task: TaskRuntime, options: { announce?: boolean } = {}): void {
     inTaskWords(task, () => this.deliverPendingInWords(task, options));
   }
 
-  private deliverPendingInWords(
-    task: TaskRuntime,
-    options: { announce?: boolean; carriesOn?: boolean },
-  ): void {
+  private deliverPendingInWords(task: TaskRuntime, options: { announce?: boolean }): void {
     // A runtime let go as its turn ended takes no more turns.
     if (this.core.tasks.get(task.id) !== task) return;
     if (task.turn.closing || !task.session || task.turn.busy) return;
@@ -105,7 +103,6 @@ export class CrewLane {
       announce,
       rows: served,
       ...(lead ? { lead } : {}),
-      ...(options.carriesOn ? { carriesOn: true } : {}),
     });
   }
 

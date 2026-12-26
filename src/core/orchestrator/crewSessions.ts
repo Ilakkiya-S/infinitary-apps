@@ -522,6 +522,10 @@ export class CrewSessions {
     const review = prompt !== undefined;
     const brief = prompt !== undefined ? served?.slice(prompt.length).trimStart() : served;
     const earlier = this.savedConversation(taskId, machine, restart.from);
+    // Known here for a restart whose open may wait or fail, leaving the lane's sweep to serve it.
+    // A changed contract or a conversation that would not open cuts no work by itself.
+    const cutsWork = typeof restart.changed === "string" && restart.changed !== "unopenable";
+    const carriesOn = cutsWork && !this.core.options.tasks.turns.waitStands(taskId);
     this.core.options.inbox.enqueueWake(
       taskId,
       conversationRestartWake({
@@ -530,6 +534,7 @@ export class CrewSessions {
         ...(brief ? { brief } : {}),
         ...(review ? { reviewRest: true as const } : {}),
         ...(earlier ? { earlier } : {}),
+        ...(carriesOn ? { carriesOn: true as const } : {}),
       }),
       "agent",
       taskId,

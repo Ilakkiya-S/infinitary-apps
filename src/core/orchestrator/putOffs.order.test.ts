@@ -207,8 +207,10 @@ describe("a put-off holds its task until the task's first move of its own (#346)
               wake(task.id, {
                 facts: {
                   kind: "conversation-restart",
-                  restart: { from: "/tmp/earlier.jsonl", changed: ["prompt"] },
+                  restart: { from: "/tmp/earlier.jsonl", changed: "context" },
                   taskKey: task.key,
+                  // Both shapes a restart is saved in, in turn.
+                  ...(n % 2 === 0 ? { carriesOn: true as const } : {}),
                 },
               });
             moved ||= OWN.has(kind);

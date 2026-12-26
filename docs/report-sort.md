@@ -359,7 +359,11 @@ A turn that may carry on work a new conversation interrupted is an ordinary one,
 whatever it reads,
 so its closing words are heard:
 an ordinary turn ends every wait as it begins,
-so `CrewLane.carryOn` takes a task with no wait standing as one still at work.
+so a task carried on with no wait standing is taken as one still at work.
+The lane row says so (`carriesOn`,
+read by `carriesWorkOn`),
+since a retry,
+a relaunch or a restart that waited for a model delivers the same row later.
 Its closing words are no report: nothing reaches the record, the sort, the first mate or the feed, and no check-back is asked.
 A look its provider failed,
 or that an update or a stop cut,

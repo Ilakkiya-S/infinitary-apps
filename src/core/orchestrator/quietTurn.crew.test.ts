@@ -9,9 +9,10 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLAUDE_PROVIDER_ID } from "@shared/providers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, type vi } from "vitest";
 import {
   endTurn,
+  type FakeCrewmate,
   fakeCrewmate,
   fakeCrewTimersEachTest,
   intentOf,
@@ -26,6 +27,8 @@ import {
 import { scratchDir } from "../../../tests/helpers/scratchDirs";
 import { UsageStore } from "../storage/usageStore";
 import { seedTask } from "../tasks/seedTask";
+import { persistentBefore } from "./effortSwitches";
+import { ModelWaitError } from "./moveErrors";
 import { PRIORITY_NOTICE_LEAD } from "./priorityNotice";
 import { QUIET_LOOK_OPENING } from "./quietLook";
 
@@ -36,7 +39,8 @@ const BRIEF = "Goal: bring back the support answer.";
 const MODEL = { provider: CLAUDE_PROVIDER_ID, id: "claude-opus-5-5" };
 
 describe("a quiet turn in a new conversation", () => {
-  const { clock, hostClock, clockedSetup } = idleLadderHarness();
+  const { clock, hostClock, clockedSetup, sweepWhenDue } = idleLadderHarness();
+  type Harness = ReturnType<typeof clockedSetup>;
 
   /** A task the first mate holds until an event, whose crewmate has no conversation open. */
   function held() {
@@ -139,14 +143,9 @@ describe("a quiet turn in a new conversation", () => {
     expect(next).not.toContain(QUIET_LOOK_OPENING);
   });
 
-  // The rule must not reach work under way: the notice waits for the turn's end, and the fresh
-  // conversation that goes on with the work reads it beside its restart's reason.
-  it("still reports the work a full conversation's replacement carries on beside a priority notice", async () => {
+  /** A crewmate whose conversation filled part way through its work, with a priority notice waiting for its turn's end. */
+  async function cutMidWork(fresh: FakeCrewmate, beforeCut?: (h: Harness) => void) {
     const crewmate = fakeCrewmate();
-    const fresh = fakeCrewmate({
-      sessionId: "s2",
-      resume: { backend: "pi", sessionFile: "/tmp/s2.jsonl" },
-    });
     const h = wakesThroughInbox(clockedSetup(crewmate, { crewmates: [fresh] }));
     const { taskId } = await h.supervisor.intake.commission({
       title: "Read the big logs",
@@ -155,6 +154,7 @@ describe("a quiet turn in a new conversation", () => {
     await settle();
     h.tasks.updateFields(taskId, { priority: 0 }, "firstmate");
     expect(h.supervisor.notePriority(taskId, 2)).toBe(true);
+    beforeCut?.(h);
     crewmate.emit({
       type: "turn_failed",
       taskId,
@@ -163,15 +163,93 @@ describe("a quiet turn in a new conversation", () => {
     });
     await endTurn(crewmate, taskId);
     await settle();
+    return { ...h, taskId };
+  }
+
+  const reported = (h: Pick<Harness, "tasks">, taskId: string) =>
+    h.tasks
+      .timeline(taskId)
+      .filter((event) => event.kind === "report")
+      .map((event) => event.text);
+
+  const inNewConversation = () =>
+    fakeCrewmate({ sessionId: "s2", resume: { backend: "pi", sessionFile: "/tmp/s2.jsonl" } });
+
+  // The rule must not reach work under way: the notice waits for the turn's end, and the fresh
+  // conversation that goes on with the work reads it beside its restart's reason. The retry and
+  // the wait for a model come from this change's review: the lane's sweep delivers the same rows.
+  it.each([
+    { delivery: "at once", cut: undefined },
+    {
+      delivery: "again after its provider failed the turn",
+      cut: async (h: Harness, fresh: FakeCrewmate, taskId: string) => {
+        await failTurn(fresh, taskId, "upstream 529");
+        await sweepWhenDue(h, taskId);
+      },
+    },
+  ])(
+    "still reports the work a new conversation carries on beside a priority notice, delivered $delivery",
+    async ({ cut }) => {
+      const fresh = inNewConversation();
+      const h = await cutMidWork(fresh);
+      expect(fresh.promptCalls).toHaveLength(1);
+      await cut?.(h, fresh, h.taskId);
+      expect(fresh.promptCalls).toHaveLength(cut ? 2 : 1);
+      expect(fresh.promptCalls[0]).toContain(RESTARTED);
+      expect(fresh.promptCalls[0]).toContain(PRIORITY_NOTICE_LEAD);
+      await endTurn(fresh, h.taskId, "The third log part holds the error.");
+      expect(reported(h, h.taskId)).toEqual(["The third log part holds the error."]);
+    },
+  );
+
+  it("still reports the work carried on by a restart that waited for a model", async () => {
+    const fresh = inNewConversation();
+    const h = await cutMidWork(fresh, ({ sessions }) => {
+      const open = sessions.open as unknown as ReturnType<typeof vi.fn>;
+      open.mockImplementationOnce(async () => {
+        throw new ModelWaitError("No account serves this model yet.");
+      });
+    });
+    expect(fresh.promptCalls).toEqual([]);
+    await sweepWhenDue(h, h.taskId);
     expect(fresh.promptCalls).toHaveLength(1);
     expect(fresh.promptCalls[0]).toContain(RESTARTED);
     expect(fresh.promptCalls[0]).toContain(PRIORITY_NOTICE_LEAD);
-    await endTurn(fresh, taskId, "The third log part holds the error.");
-    expect(
-      h.tasks
-        .timeline(taskId)
-        .filter((event) => event.kind === "report")
-        .map((event) => event.text),
-    ).toEqual(["The third log part holds the error."]);
+    await endTurn(fresh, h.taskId, "The third log part holds the error.");
+    expect(reported(h, h.taskId)).toEqual(["The third log part holds the error."]);
+  });
+
+  it("still reports the work a change of effort carries on in the same conversation after a failed turn", async () => {
+    const resume = { backend: "pi" as const, sessionFile: "/tmp/s1.jsonl" };
+    const crewmate = fakeCrewmate({ resume, reasoning: { level: "high" } });
+    const reopened = fakeCrewmate({ resume, reasoning: { level: "low" } });
+    const h = wakesThroughInbox(clockedSetup(crewmate, { crewmates: [reopened] }));
+    const { taskId } = await h.supervisor.intake.commission({
+      title: "Read the big logs",
+      intent: intentOf("read every log part and report"),
+    });
+    await settle();
+    const before = h.tasks.get(taskId)?.shape;
+    h.tasks.updateFields(taskId, { reasoning: "low" }, "captain");
+    h.supervisor.moves.efforts.asked(
+      taskId,
+      "captain",
+      before?.override_reasoning,
+      persistentBefore(before),
+    );
+    h.tasks.updateFields(taskId, { priority: 0 }, "firstmate");
+    expect(h.supervisor.notePriority(taskId, 2)).toBe(true);
+    expect((await h.supervisor.moves.switchEffort(taskId, "now")).ok).toBe(true);
+    crewmate.finishPrompt();
+    await settle();
+    await settle();
+    expect(reopened.promptCalls).toHaveLength(1);
+    expect(reopened.promptCalls[0]).toContain(PRIORITY_NOTICE_LEAD);
+    expect(reopened.promptCalls[0]).not.toContain(RESTARTED);
+    await failTurn(reopened, taskId, "upstream 529");
+    await sweepWhenDue(h, taskId);
+    expect(reopened.promptCalls).toHaveLength(2);
+    await endTurn(reopened, taskId, "The third log part holds the error.");
+    expect(reported(h, taskId)).toEqual(["The third log part holds the error."]);
   });
 });

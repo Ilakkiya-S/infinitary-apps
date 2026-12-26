@@ -82,15 +82,34 @@ export function isStandingNotice(row: InboxRow): boolean {
   );
 }
 
+type CarryingFacts = Extract<
+  NonNullable<InboxRow["facts"]>,
+  { kind: "conversation-restart" | "task-priority-changed" }
+>;
+
+/** A row that can bring a cut crewmate back with nothing else to say its work goes on (`carriesWorkOn`). */
+export function mayCarryWorkOn(row: InboxRow): row is InboxRow & { facts: CarryingFacts } {
+  return row.facts?.kind === "conversation-restart" || row.facts?.kind === "task-priority-changed";
+}
+
+/**
+ * Whether the turn that reads this row may go on with work an earlier one was
+ * cut in, so its closing words must be heard. Saved on the row, since a retry,
+ * a relaunch or the lane's sweep may deliver it after whoever knew is gone.
+ */
+export function carriesWorkOn(row: InboxRow): boolean {
+  return mayCarryWorkOn(row) && row.facts.carriesOn === true;
+}
+
 /**
  * The one owner of which rows move nothing by being read, so a turn of only
  * these ends nothing its task waits for: a standing notice, the priority
  * notice and the quiet look, which start turns of their own, and a new
  * conversation's reason, which says how the crewmate reads on, never that its
- * task moved. Work a new conversation carries on is told apart by the turn
- * (`CrewLane.carryOn`), since its row reads the same.
+ * task moved. None does on a row that carries work on.
  */
 export function leavesTaskAsItWas(row: InboxRow): boolean {
+  if (carriesWorkOn(row)) return false;
   return (
     isStandingNotice(row) ||
     isPriorityNotice(row) ||
