@@ -214,7 +214,7 @@ export function guidanceOutcome(held: string): PrOutcome {
 
 export function withdrawnOutcome(why: LastLookRefusal): PrOutcome {
   const message = typeof why === "string" ? why : why.text;
-  if (typeof why !== "string" && "decisions" in why)
+  if (typeof why !== "string" && "decisions" in why && why.text === "")
     return {
       ok: false,
       stop: "decisions",
