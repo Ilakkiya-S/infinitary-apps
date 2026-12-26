@@ -30,8 +30,24 @@ import kotlinx.serialization.json.JsonElement
  * choices (the iPhone's `PhoneCardFoot`, INF-1524). Its links open as the body's do; it takes no answers, reads nothing
  * live and shows nothing until it has drawn, so a strip that fails leaves the card as it was without it.
  */
+/**
+ * The status line the card's body split off, kept by the card's page for its foot. The page keeps it in this holder, and
+ * leaves the reading and the strip to [CardFactsStrip], because R8 compiled `CardPage` into a method Android's verifier
+ * rejected once the page read the line itself, and the release app crashed at start.
+ */
+class CardFactsSlot {
+    var html by mutableStateOf<String?>(null)
+}
+
+/** Draws the slot's status line while the card's page draws its body (`draws`); nothing before the body splits it off. */
 @Composable
-fun CardFactsStrip(card: PhoneCard, facts: String, session: PhoneSession, front: Boolean, faceUp: Boolean) {
+fun CardFactsStrip(card: PhoneCard, slot: CardFactsSlot, draws: Boolean, session: PhoneSession, front: Boolean, faceUp: Boolean) {
+    val facts = slot.html
+    if (draws && facts != null) CardFactsStrip(card, facts, session, front, faceUp)
+}
+
+@Composable
+private fun CardFactsStrip(card: PhoneCard, facts: String, session: PhoneSession, front: Boolean, faceUp: Boolean) {
     val dark = LocalDark.current
     val colorTheme = LocalColorTheme.current
     val context = LocalContext.current
@@ -42,9 +58,8 @@ fun CardFactsStrip(card: PhoneCard, facts: String, session: PhoneSession, front:
     if (stopped) return
     key(stripCard, dark, colorTheme, WebRenderer.generation) {
         AndroidView(
-            // Until it draws, the strip takes one line of room, so the choices never move down under a blank box; the WebView
-            // needs some height to lay its page out at all.
-            modifier = Modifier.fillMaxWidth().height(if (height > 0) height.dp else 1.dp).padding(horizontal = PhoneTheme.space4).testTag("card-facts"),
+            // Until it draws, the strip holds the iPhone's 48 dp, the least a drawn body reports, so the WebView lays its page out.
+            modifier = Modifier.fillMaxWidth().height(if (height > 0) height.dp else 48.dp).padding(horizontal = PhoneTheme.space4).testTag("card-facts"),
             factory = { viewContext ->
                 val drew: (Int) -> Unit = { height = it }
                 val events = object : CardBody.Events {
