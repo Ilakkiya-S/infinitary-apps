@@ -611,6 +611,8 @@ internal fun CardPage(
     val bodyKey = listOf(card.id, card.offerId, card.lifecycleId, card.body, card.actions, card.isPast, card.value["changes"], dark, colorTheme, WebRenderer.generation, linkRevision != null)
     // A replacement starts waiting in the same composition, before the old view's release, even at a kept height.
     var drewBody by remember(bodyKey, retries, keepsBody) { mutableStateOf(false) }
+    // A merge card's status line, which its body's page split off for the card's foot.
+    var facts by remember(bodyKey, retries) { mutableStateOf<String?>(null) }
     val draw = PhoneCardDraw.of(CardBody.supported, drewBody, stopped)
     // The choices row keeps the press it was given while its own inputs stay the same, and a stop changes none of them, so a
     // press reads whether the body stopped now; otherwise it sends a stopped card's saved answers as a fresh reading.
@@ -1391,6 +1393,7 @@ internal fun CardPage(
                                 )
                             }
                             override fun stopped() { stoppedVersion = version }
+                            override fun facts(html: String?) { facts = html }
                             override fun ready() { notes.sync() }
                             override fun annotate(note: JsonElement, box: CardBody.NoteBox) { notes.annotated(note, box) }
                             override fun annotationIdle() { notes.sync() }
@@ -1442,6 +1445,7 @@ internal fun CardPage(
                     if (!card.isPast && CardSound.clip?.cardId == card.id) CardSoundStrip()
                     // A card's files, open or past, each with Open, from its latest version (INF-9315 part 1).
                     PhoneCardFile.list(card.value["files"]).takeIf { it.isNotEmpty() }?.let { CardFileRows(session, card.id, it) }
+                    if (drawsBody) facts?.let { CardFactsStrip(card, it, session, front, faceUp) }
                     if (messages.isNotEmpty()) ThreadCue(messages, working, unread) { turnOver(true) }
                     else if (workingBefore) WorkingCue {
                         card.workTaskId?.let { id -> RecordVoiceTabs.asked.value = id to "crewmate"; openers?.task?.invoke(id) }
