@@ -41,17 +41,30 @@ export class CrewLane {
 
   /** A reopened crewmate takes what waits on its lane, or else a turn that carries on its work. */
   carryOn(task: TaskRuntime): void {
-    // An ordinary turn ends every wait as it begins, so with none standing the
-    // work it was cut in may go on in this one: a notice it reads never makes
-    // it quiet, which would drop its closing words.
-    if (!this.core.options.tasks.turns.waitStands(task.id))
-      for (const row of this.core.options.inbox.allFor(task.id))
-        if (mayCarryWorkOn(row) && !carriesWorkOn(row))
-          this.core.options.inbox.revise(row.id, { facts: { ...row.facts, carriesOn: true } });
+    this.markCarriedOn(task.id);
     if (this.core.facts.deliverableRows(task.id, this.core.now()).length > 0)
       this.deliverPendingToTask(task);
     else if (!task.turn.busy && !task.turn.closing)
       void this.core.turns.runTurn(task, CONTEXT_CONTINUE_TEXT);
+  }
+
+  /** `carryOn` after a switch, whose held lane takes no new turn: the turn that ends the wait carries the work on. */
+  carryOnUnlessHeld(task: TaskRuntime): void {
+    if (this.core.facts.laneHeld(task.id)) this.markCarriedOn(task.id);
+    else this.carryOn(task);
+  }
+
+  /**
+   * An ordinary turn ends every wait as it begins, so with none standing the
+   * work it was cut in may go on in the next one: a notice that turn reads
+   * never makes it quiet, which would drop its closing words.
+   */
+  private markCarriedOn(taskId: string): void {
+    const { inbox, tasks } = this.core.options;
+    if (tasks.turns.waitStands(taskId)) return;
+    for (const row of inbox.allFor(taskId))
+      if (mayCarryWorkOn(row) && !carriesWorkOn(row))
+        inbox.revise(row.id, { facts: { ...row.facts, carriesOn: true } });
   }
 
   /**

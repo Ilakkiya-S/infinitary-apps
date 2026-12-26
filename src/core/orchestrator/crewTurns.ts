@@ -1493,6 +1493,11 @@ export class CrewTurns {
     this.lane.carryOn(task);
   }
 
+  /** A crewmate reopened by a switch goes on once nothing holds its lane (`CrewLane.carryOnUnlessHeld`). */
+  carryOnUnlessHeld(task: TaskRuntime): void {
+    this.lane.carryOnUnlessHeld(task);
+  }
+
   deliverPendingToTask(task: TaskRuntime, options: { announce?: boolean } = {}): void {
     this.lane.deliverPendingToTask(task, options);
   }

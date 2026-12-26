@@ -523,9 +523,9 @@ export class CrewSessions {
     const brief = prompt !== undefined ? served?.slice(prompt.length).trimStart() : served;
     const earlier = this.savedConversation(taskId, machine, restart.from);
     // Known here for a restart whose open may wait or fail, leaving the lane's sweep to serve it.
-    // A changed contract or a conversation that would not open cuts no work by itself.
-    const cutsWork = typeof restart.changed === "string" && restart.changed !== "unopenable";
-    const carriesOn = cutsWork && !this.core.options.tasks.turns.waitStands(taskId);
+    // Any other cuts no work by itself, a move of an idle task included: `CrewLane` marks
+    // the one whose work was stopped for it.
+    const carriesOn = waitsForItsOpen(restart) && !this.core.options.tasks.turns.waitStands(taskId);
     this.core.options.inbox.enqueueWake(
       taskId,
       conversationRestartWake({
@@ -678,14 +678,7 @@ export class CrewSessions {
       const facts = row.facts;
       if (facts?.kind !== "conversation-restart") continue;
       const restart = facts.restart;
-      if (
-        (restart.changed === "context" ||
-          restart.changed === "refused" ||
-          restart.changed === "crashed" ||
-          restart.changed === "repair") &&
-        restart.from === record.sessionFile
-      )
-        return restart;
+      if (waitsForItsOpen(restart) && restart.from === record.sessionFile) return restart;
     }
     return undefined;
   }

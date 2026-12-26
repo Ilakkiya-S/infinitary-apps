@@ -9,7 +9,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLAUDE_PROVIDER_ID } from "@shared/providers";
-import { describe, expect, it, type vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   endTurn,
   type FakeCrewmate,
@@ -39,7 +39,7 @@ const BRIEF = "Goal: bring back the support answer.";
 const MODEL = { provider: CLAUDE_PROVIDER_ID, id: "claude-opus-5-5" };
 
 describe("a quiet turn in a new conversation", () => {
-  const { clock, hostClock, clockedSetup, sweepWhenDue } = idleLadderHarness();
+  const { clock, hostClock, clockedSetup, stopped, sweepWhenDue } = idleLadderHarness();
   type Harness = ReturnType<typeof clockedSetup>;
 
   /** A task the first mate holds until an event, whose crewmate has no conversation open. */
@@ -250,6 +250,97 @@ describe("a quiet turn in a new conversation", () => {
     await sweepWhenDue(h, taskId);
     expect(reopened.promptCalls).toHaveLength(2);
     await endTurn(reopened, taskId, "The third log part holds the error.");
+    expect(reported(h, taskId)).toEqual(["The third log part holds the error."]);
+  });
+
+  /** A crewmate on Claude, and the one its task's switch opens on Codex, which cannot reopen a Claude conversation. */
+  function switchable() {
+    const codex = { provider: "openai-codex", id: "gpt-6.1-sol" };
+    const sessionId = "0f3a2c1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b";
+    const crewmate = fakeCrewmate({
+      model: MODEL,
+      sessionId,
+      resume: { backend: "claude", sessionId },
+    });
+    const moved = fakeCrewmate({
+      model: codex,
+      sessionId: "s-moved",
+      resume: { backend: "pi", sessionFile: "/tmp/s-moved.jsonl" },
+    });
+    const to = `${codex.provider}/${codex.id}`;
+    const extras = {
+      crewmates: [moved],
+      routedModel: MODEL,
+      movePick: (shape: { override_model_id?: string }) =>
+        shape.override_model_id === to ? codex : undefined,
+    };
+    return { crewmate, moved, to, extras };
+  }
+
+  // From this change's second review: the switch cut no work, so the task stays as idle as it was.
+  it("keeps an idle task's clock and reminder step through a notice read after a real switch", async () => {
+    const { crewmate, moved, to, extras } = switchable();
+    const h = await stopped(extras, crewmate);
+    await h.at(minutes(30));
+    await endTurn(crewmate, h.taskId);
+    const episode = () => {
+      const record = h.tasks.get(h.taskId);
+      return {
+        idleSince: record?.idleSince,
+        rung: record?.recoveryRung,
+        at: record?.recoveryAt,
+      };
+    };
+    const before = episode();
+    expect(before.idleSince).toBe(h.idleSince);
+    expect(before.rung).toBeGreaterThan(0);
+    const said = reported(h, h.taskId);
+
+    expect(
+      (await h.supervisor.moves.requestMove(h.taskId, { by: "firstmate", model: to })).ok,
+    ).toBe(true);
+    await settle();
+    expect(h.tasks.get(h.taskId)?.model).toBe(to);
+    expect(moved.promptCalls).toEqual([]);
+    h.tasks.updateFields(h.taskId, { priority: 0 }, "firstmate");
+    expect(h.supervisor.notePriority(h.taskId, 2)).toBe(true);
+    await h.supervisor.watch.sweepInbox(clock.now);
+    await settle();
+    expect(moved.promptCalls).toHaveLength(1);
+    expect(moved.promptCalls[0]).toContain("your task moved to Codex");
+    expect(moved.promptCalls[0]).toContain(PRIORITY_NOTICE_LEAD);
+    await endTurn(moved, h.taskId, "Noted.");
+
+    expect(episode()).toEqual(before);
+    expect(reported(h, h.taskId)).toEqual(said);
+  });
+
+  // The other side of the same review: this switch did stop work, and the lane was held as it ran.
+  it("still reports the work Switch now stopped when the lane was held as it switched", async () => {
+    const { crewmate, moved, to, extras } = switchable();
+    const h = wakesThroughInbox(clockedSetup(crewmate, extras));
+    const { taskId } = await h.supervisor.intake.commission({
+      title: "Read the big logs",
+      intent: intentOf("read every log part and report"),
+    });
+    await settle();
+    await h.supervisor.moves.requestMove(taskId, { by: "captain", model: to });
+    h.tasks.updateFields(taskId, { priority: 0 }, "firstmate");
+    expect(h.supervisor.notePriority(taskId, 2)).toBe(true);
+    const lane = vi.spyOn(h.supervisor.facts, "laneHeld").mockImplementation((id) => id === taskId);
+    expect((await h.supervisor.moves.switchModel(taskId, "now")).ok).toBe(true);
+    crewmate.finishPrompt();
+    await settle();
+    await settle();
+    expect(h.tasks.get(taskId)?.model).toBe(to);
+    expect(moved.promptCalls).toEqual([]);
+
+    lane.mockRestore();
+    await sweepWhenDue(h, taskId);
+    expect(moved.promptCalls).toHaveLength(1);
+    expect(moved.promptCalls[0]).toContain("your task moved to Codex");
+    expect(moved.promptCalls[0]).toContain(PRIORITY_NOTICE_LEAD);
+    await endTurn(moved, taskId, "The third log part holds the error.");
     expect(reported(h, taskId)).toEqual(["The third log part holds the error."]);
   });
 });

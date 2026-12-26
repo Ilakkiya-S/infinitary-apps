@@ -364,7 +364,9 @@ The lane row says so (`carriesOn`,
 read by `carriesWorkOn`),
 since a retry,
 a relaunch or a restart that waited for a model delivers the same row later.
-Its closing words are no report: nothing reaches the record, the sort, the first mate or the feed, and no check-back is asked.
+A task that was only idle when it moved carries nothing on,
+so its row says nothing.
+The closing words of a turn that leaves the task as it was are no report: nothing reaches the record, the sort, the first mate or the feed, and no check-back is asked.
 A look its provider failed,
 or that an update or a stop cut,
 is dropped rather than sent again past the hour,

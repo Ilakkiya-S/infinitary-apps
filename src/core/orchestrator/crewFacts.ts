@@ -41,6 +41,7 @@ import { moveHoldsLane } from "./computerMoveEligibility";
 import { costCardId } from "./costLimits";
 import type { CrewCore } from "./crewCore";
 import type { LaneHold } from "./crewRuntime";
+import type { CrewmateRestart } from "./crewSession";
 import type { CrewSupervisorOptions } from "./crewSupervisorOptions";
 import { premiumRetryPossible } from "./holds";
 import type { AccountServeability } from "./idleLadder";
@@ -79,6 +80,17 @@ export function isStandingNotice(row: InboxRow): boolean {
     row.facts?.kind === "task-override-changed" ||
     row.facts?.kind === "task-allowed-changed" ||
     row.facts?.kind === "review-from-card"
+  );
+}
+
+/**
+ * A restart kept on its lane before its new conversation opens, so the lane's
+ * sweep can open and serve it (`CrewSessions.waitingRestart`). Each replaces a
+ * conversation that could not go on, or opens a repair.
+ */
+export function waitsForItsOpen({ changed }: Pick<CrewmateRestart, "changed">): boolean {
+  return (
+    changed === "context" || changed === "refused" || changed === "crashed" || changed === "repair"
   );
 }
 
@@ -468,10 +480,7 @@ export class CrewFacts {
     const sessionFile = task ? undefined : this.core.options.tasks.get(taskId)?.sessionFile;
     const waited = (row: InboxRow) =>
       row.facts?.kind === "conversation-restart" &&
-      (row.facts.restart.changed === "context" ||
-        row.facts.restart.changed === "refused" ||
-        row.facts.restart.changed === "crashed" ||
-        row.facts.restart.changed === "repair") &&
+      waitsForItsOpen(row.facts.restart) &&
       sessionFile !== undefined &&
       row.facts.restart.from === sessionFile;
     const rest = withoutOlderNotices(this.core.options.inbox, taskId, rows).filter(
