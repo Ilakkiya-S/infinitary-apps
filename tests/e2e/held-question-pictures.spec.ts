@@ -6,12 +6,12 @@ import { openDatabase } from "../../src/core/storage/db";
 import { scratchDir } from "../helpers/scratchDirs";
 import { type GitHubStub, seedGitHubSignIn, startGitHubStub } from "./githubStub";
 import { type LaunchedApp, launchApp, SHORT_TICK } from "./launch";
-import { resizeWindow } from "./layout";
+import { resizeWindow, slidePointer } from "./layout";
 import { SPAWN_PROMPT_MARKER } from "./mockProvider";
 import { heroShot, regionShot, windowShot } from "./pictures";
 import { seedProject } from "./projectSeed";
 import { promptInput } from "./prompt";
-import { activityFrame, dockFrameElement } from "./rails";
+import { activityFrame, atRest, dockFrameElement } from "./rails";
 import {
   MOCK_SELF_MERGE_QUESTION_TITLE,
   SELF_MERGE_NOTE_PROMPT_MARKER,
@@ -75,6 +75,7 @@ test("pictures Activity when an open question holds a merge that merges on its o
   launched = await launchApp({
     withMockProvider: true,
     scenarios: [heldQuestionPictures],
+    gpuBenchmarking: true,
     userDataDir,
     env: { ...github.env, ...SHORT_TICK },
   });
@@ -99,10 +100,28 @@ test("pictures Activity when an open question holds a merge that merges on its o
   const dock = dockFrameElement(page, "activity");
   await regionShot(dock, join(evidence, "activity-held-question.png"));
   await regionShot(line, join(evidence, "activity-line-held-question.png"));
+  // The dock clips a long line; resting on it shows the whole line beside the panel.
+  const summary = page.locator("[data-line-summary]:not([aria-hidden])");
+  const restOnLine = async () => {
+    await atRest(page, line);
+    const box = await line.locator("[data-feed-line]").boundingBox();
+    if (!box) throw new Error("The Activity line is not drawn");
+    const at = { x: box.x + box.width - 2, y: box.y + box.height / 2 };
+    await slidePointer(page, { x: at.x - 40, y: at.y }, at, 4);
+    await expect(summary.locator("[data-line-summary-text]")).toHaveText(/Cannot merge yet/);
+  };
+  await restOnLine();
+  writeFileSync(
+    join(evidence, "activity-line.txt"),
+    `${await line.innerText()}\n${await summary.locator("[data-line-summary-text]").innerText()}\n`,
+  );
+  await regionShot(summary, join(evidence, "line-summary-held-question.png"));
   await windowShot(page, join(evidence, "window-held-question.png"));
   await heroShot(launched.app, page, {
-    region: line,
+    region: summary,
+    anchors: [line],
     name: "kept-merge-names-open-question",
     dir: join(evidence, "hero"),
+    ready: restOnLine,
   });
 });
