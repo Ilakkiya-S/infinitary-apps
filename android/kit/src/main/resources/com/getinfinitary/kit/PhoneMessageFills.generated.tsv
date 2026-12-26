@@ -2993,6 +2993,8 @@ integrationsXSetupWhichApp
 keptChecks		
 keptChecksFailed		
 keptConflict		
+keptDecisionQuestion	title	
+keptDecisionWait		
 keptDraft		
 keptEndedApprovalApp		
 keptEndedApprovalYours		
