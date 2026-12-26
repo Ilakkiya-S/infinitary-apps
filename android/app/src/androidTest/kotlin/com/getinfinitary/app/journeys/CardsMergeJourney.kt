@@ -76,7 +76,9 @@ class CardsMergeJourney : Journey() {
         picture("their-pull-request-bar")
         // The author's own Careful record fills the status line as a careful review of the captain's own would.
         val line = statusLineAbove(page, "card-action-review-carefully")
-        assertTrue("The status line reads Review passed\n${dump()}", line.findObject(By.text("passed")) != null)
+        // The Review cell reads out its rest words, which say the author's record passed review, in place of its two words.
+        val review = By.text(Pattern.compile("(?is).*\\breview passed\\b.*"))
+        assertTrue("The status line reads Review passed\n${dump()}", line.findObject(review) != null)
         assertTrue("The status line reads Careful rigor\n${dump()}", line.findObject(By.textContains("Careful")) != null)
         picture("their-pull-request-status-line")
         night(true)
