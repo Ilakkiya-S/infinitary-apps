@@ -59,7 +59,8 @@ private fun CardFactsStrip(card: PhoneCard, facts: String, session: PhoneSession
     key(stripCard, dark, colorTheme, WebRenderer.generation) {
         AndroidView(
             // Until it draws, the strip holds the iPhone's 48 dp, the least a drawn body reports, so the WebView lays its page out.
-            modifier = Modifier.fillMaxWidth().height(if (height > 0) height.dp else 48.dp).padding(horizontal = PhoneTheme.space4).testTag("card-facts"),
+            // The gap under it is the iPhone foot's spacing; the reply field below sets no margin of its own.
+            modifier = Modifier.fillMaxWidth().padding(bottom = PhoneTheme.space2).height(if (height > 0) height.dp else 48.dp).padding(horizontal = PhoneTheme.space4).testTag("card-facts"),
             factory = { viewContext ->
                 val drew: (Int) -> Unit = { height = it }
                 val events = object : CardBody.Events {
