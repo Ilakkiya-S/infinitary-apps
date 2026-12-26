@@ -14,16 +14,73 @@ import { PERSONAL_PANEL_PROMPT_MARKER, personalPanels } from "./scenarios/person
 
 /**
  * A crewmate photographs a panel docked on the rail while the app's window
- * sits on a secondary display, as on a laptop beside an external monitor at
- * negative coordinates. The hidden copy must be placed on the display under
- * the window and draw at that display's scale factor: the docked picture's
- * pixels are compared with the panel's CSS box times that display's scale.
- * On a computer with one display the window is moved to the primary display,
- * so the journey still checks the capture at the scale of the display under
- * the window.
+ * lies mostly on one display and its top-left sits on another display, as on
+ * a laptop beside an external monitor at negative coordinates. The hidden
+ * copy must be placed on the display under the window and draw at that
+ * display's scale factor: the docked picture's pixels are compared with the
+ * panel's CSS box times that display's scale. Keeping the top-left on the
+ * other display makes the old placement at the window's position fail the
+ * journey. On a computer with one display the window fills that display, so
+ * the journey still checks the capture at the scale of the display under the
+ * window.
  */
 
 test.afterEach(endCommands);
+
+type Rect = { x: number; y: number; width: number; height: number };
+type DisplayInfo = { bounds: Rect; scaleFactor: number; primary: boolean };
+
+function overlap(a: Rect, b: Rect): number {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(Math.max(value, low), high);
+}
+
+/**
+ * The display the window will sit mostly on and the bounds to move it to.
+ * With two displays the window's top-left goes on another display, where a
+ * panel-sized copy still fits, so placing the hidden copy at the top-left
+ * would draw at the wrong display's scale.
+ */
+function windowPlacement(displays: DisplayInfo[]): { target: DisplayInfo; bounds: Rect } {
+  const primary = displays.find((display) => display.primary) ?? displays[0];
+  if (!primary) throw new Error("the app reported no display");
+  if (displays.length < 2) return { target: primary, bounds: primary.bounds };
+  const width = Math.min(1200, primary.bounds.width);
+  const height = Math.min(700, primary.bounds.height);
+  for (const target of displays) {
+    for (const other of displays) {
+      if (target === other || other.bounds.width <= 400 || other.bounds.height <= 300) continue;
+      const x = clamp(target.bounds.x, other.bounds.x, other.bounds.x + other.bounds.width - 400);
+      const y = clamp(target.bounds.y, other.bounds.y, other.bounds.y + other.bounds.height - 300);
+      const bounds = {
+        x,
+        y,
+        width: Math.min(width, target.bounds.width),
+        height: Math.min(height, target.bounds.height),
+      };
+      const matched = displays.reduce((best, display) =>
+        overlap(bounds, display.bounds) > overlap(bounds, best.bounds) ? display : best,
+      );
+      if (matched !== target) continue;
+      const copy = { x, y, width: 360, height: 120 };
+      if (
+        copy.x < other.bounds.x ||
+        copy.y < other.bounds.y ||
+        copy.x + copy.width > other.bounds.x + other.bounds.width ||
+        copy.y + copy.height > other.bounds.y + other.bounds.height
+      ) {
+        continue;
+      }
+      return { target, bounds };
+    }
+  }
+  return { target: primary, bounds: primary.bounds };
+}
 
 /** The crewmate's `capture_panel` answers, in order, from its newest request that carries them. */
 function captureAnswers(provider: MockProviderServer): string[] {
@@ -67,10 +124,7 @@ test("beside a command, capture photographs a panel at the scale of the display 
           primary: display.id === screen.getPrimaryDisplay().id,
         })),
       );
-      // The secondary display when there is one; otherwise the primary display still checks the scale.
-      const primary = displays[0];
-      if (!primary) throw new Error("the app reported no display");
-      const target = displays.find((display) => !display.primary) ?? primary;
+      const { target, bounds } = windowPlacement(displays);
       const moved = await opened.app.evaluate(({ BrowserWindow, screen }, bounds) => {
         const win = BrowserWindow.getAllWindows().find(
           (candidate) =>
@@ -82,7 +136,7 @@ test("beside a command, capture photographs a panel at the scale of the display 
         win.setBounds(bounds);
         const display = screen.getDisplayMatching(win.getBounds());
         return { bounds: display.bounds, scaleFactor: display.scaleFactor };
-      }, target.bounds);
+      }, bounds);
       if (!moved) throw new Error("the app's main window was not found");
       expect(moved.bounds).toEqual(target.bounds);
       expect(moved.scaleFactor).toBe(target.scaleFactor);
