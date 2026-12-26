@@ -288,7 +288,7 @@ export async function replayReport(
     return;
   }
   // Taken again, the report read the verdict known now, which may be one written after it.
-  host?.reportReplayed?.(task, heard ?? undefined);
+  void host; void task; void heard;
 }
 
 /**
