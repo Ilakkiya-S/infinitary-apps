@@ -75,9 +75,9 @@ class CardsMergeJourney : Journey() {
         assertTrue("The chip sits under the bar, clear of its controls\n${dump()}", chip.visibleBounds.top >= minus.visibleBounds.bottom)
         picture("their-pull-request-bar")
         // The author's own Careful record fills the status line as a careful review of the captain's own would.
-        statusLineAbove(page, "card-action-review-carefully")
-        reveal(By.text("passed").hasAncestor(inCard(page, "card-facts")), "Review passed in the status line")
-        reveal(By.textContains("Careful").hasAncestor(inCard(page, "card-facts")), "Careful rigor in the status line")
+        val line = statusLineAbove(page, "card-action-review-carefully")
+        assertTrue("The status line reads Review passed\n${dump()}", line.findObject(By.text("passed")) != null)
+        assertTrue("The status line reads Careful rigor\n${dump()}", line.findObject(By.textContains("Careful")) != null)
         picture("their-pull-request-status-line")
         night(true)
         showCard(title)
@@ -553,12 +553,20 @@ class CardsMergeJourney : Journey() {
 
     /**
      * INF-1524 on Android, what the iPhone's `card-facts` check reads: the host's status line, which the body's page splits
-     * off a merge card, draws its words in the card's foot, above the choice `choice`.
+     * off a merge card, draws its words in the card's foot, above the choice `choice`. Compose's `card-facts` tag never
+     * reaches the WebView it holds, so the line is the card's lower WebView with words in it, below the body's.
      */
-    private fun statusLineAbove(page: String, choice: String) {
-        val words = reveal(By.text(Pattern.compile(".*\\S.*")).hasAncestor(inCard(page, "card-facts")), "the merge card's status line", WAIT_MS)
-        val below = requireVisible(inCard(page, choice), "the choice under the status line")
-        assertTrue("The status line sits above the choices\n${dump()}", words.visibleBounds.bottom <= below.visibleBounds.top)
+    private fun statusLineAbove(page: String, choice: String): UiObject2 {
+        val below = control(page, choice, "the choice under the status line")
+        val line = eventually("Never showed above the choices: the merge card's status line", WAIT_MS) {
+            runCatching {
+                device.findObjects(By.clazz("android.webkit.WebView").hasAncestor(By.res(page)))
+                    .filter { it.findObject(By.text(Pattern.compile(".*\\S.*"))) != null }
+                    .takeIf { it.size >= 2 }?.maxByOrNull { it.visibleBounds.top }
+            }.getOrNull()
+        }
+        assertTrue("The status line sits above the choices\n${dump()}", line.visibleBounds.bottom <= below.visibleBounds.top)
+        return line
     }
 
     /**
