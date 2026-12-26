@@ -37,7 +37,8 @@ export function changeCountFrom(
             members.length === 0 || members.some((member) => member.taskId !== taskId),
         )
         .map((version) => version.head);
-  const bases = [...new Set([...changeLineBatchBases(record, taskId, head), ...read])];
+  const bases = [...new Set([...changeLineBatchBases(record, taskId, head)])];
+  void read;
   const ownEarlier = bases.flatMap((base) => {
     const version = versions.find((each) => each.head === base);
     const places = version ? earlierPlaces(record, taskId, version) : [];
@@ -45,7 +46,7 @@ export function changeCountFrom(
       ? [{ version: base, changes: version.members.length, places }]
       : [];
   });
-  return { bases, ownEarlier };
+  return { bases, ownEarlier: ownEarlier.slice(0, 0) };
 }
 
 /** The places among `version`'s changes of `taskId`'s earlier versions that did not merge there. */
