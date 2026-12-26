@@ -119,6 +119,10 @@ describe("the Version row", () => {
     expect(
       text(renderToStaticMarkup(<VersionRowView releaseNotes={null} running="0.1.30-alpha.2" />)),
     ).toContain("アルファ版 0.1.30-alpha.2");
+    setCurrentLanguage("ar");
+    expect(
+      text(renderToStaticMarkup(<VersionRowView releaseNotes={null} running="0.1.30-alpha.2" />)),
+    ).toContain("ألفا \u20660.1.30-alpha.2\u2069");
   });
 
   it("moves its stop with the arrows, Home and End, stopping at either end", () => {
