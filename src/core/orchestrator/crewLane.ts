@@ -48,7 +48,7 @@ export class CrewLane {
       void this.core.turns.runTurn(task, CONTEXT_CONTINUE_TEXT);
   }
 
-  /** `carryOn` after a switch, whose held lane takes no new turn: the turn that ends the wait carries the work on. */
+  /** `carryOn` after a switch: a held lane takes no new turn, so the first one after the hold carries the work on. */
   carryOnUnlessHeld(task: TaskRuntime): void {
     if (this.core.facts.laneHeld(task.id)) this.markCarriedOn(task.id);
     else this.carryOn(task);

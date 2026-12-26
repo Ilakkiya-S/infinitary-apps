@@ -50,6 +50,7 @@ import { TaskService } from "../tasks/taskService";
 import { provisionTaskTemp } from "../tasks/taskTemp";
 import { openInWords } from "./crewAppCommands";
 import type { CrewCore } from "./crewCore";
+import { waitsForItsOpen } from "./crewFacts";
 import { foldRecoveryText, foldTold, heardFold } from "./crewFolds";
 import { CrewHandover } from "./crewHandover";
 import { crewHostedTools } from "./crewHostedTools";
