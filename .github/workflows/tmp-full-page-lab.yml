@@ -1,0 +1,77 @@
+name: tmp full-page lab
+# Check-only: the picture stream's unit test, and full-page pictures through
+# installed Chrome on Linux with no screen, before and after the fix.
+on:
+  push:
+    branches: [tmp/linux-full-page-lab]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 3 }
+      - uses: ./.github/actions/pnpm
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/node-headers
+      - uses: ./.github/actions/electron-download
+      - run: pnpm install --frozen-lockfile
+        env:
+          NPM_PACKAGE_CONFIG_NODE_GYP_NODEDIR: ${{ env.INFINITARY_NODE_HEADERS }}
+      - name: Three rounds with the fix
+        run: for i in 1 2 3; do npx vitest run --retry=0 src/main/host/pageProtocol.picture.test.ts || exit 1; done
+      - name: Break check, the fix's source taken out
+        run: |
+          git checkout HEAD~2 -- src/main/host/pageProtocol.ts
+          if npx vitest run --retry=0 src/main/host/pageProtocol.picture.test.ts; then echo "the new case passed without the fix"; exit 1; fi
+          echo "failed without the fix, as expected"
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [main, fix]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 3 }
+      - uses: ./.github/actions/pnpm
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24, cache: pnpm }
+      - uses: ./.github/actions/node-headers
+      - uses: ./.github/actions/electron-download
+      - run: pnpm install --frozen-lockfile
+        env:
+          NPM_PACKAGE_CONFIG_NODE_GYP_NODEDIR: ${{ env.INFINITARY_NODE_HEADERS }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb && google-chrome --version
+      - if: matrix.variant == 'main'
+        run: git checkout HEAD~2 -- src/main/host/pageProtocol.ts
+      - name: Bundle the lab
+        run: |
+          mkdir -p /tmp/lab/v
+          node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/bin/esbuild lab-core.ts --bundle --platform=node --format=esm --target=node22 --external:electron --tsconfig=tsconfig.node.json --outfile=/tmp/lab/v/lab.mjs --log-level=error "--banner:js=import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);"
+          echo '{"name":"lab18906","version":"0.0.0","type":"module","main":"lab.mjs"}' > /tmp/lab/v/package.json
+          git diff --stat HEAD
+      - name: Full, visible, full; 5 runs of 16 fresh browsers
+        run: |
+          set +e
+          EL=$(node -e "console.log(require('electron'))")
+          for r in 1 2 3 4 5; do
+            timeout 600 env -i HOME=$HOME USER=$USER PATH=/usr/bin:/bin LANG=C.UTF-8 LAB_OUT=/tmp/lab/out/r$r LAB_LABEL=r$r LAB_ROUNDS=16 LAB_SHOTS=full,1,full "$EL" --no-sandbox /tmp/lab/v > /tmp/lab/r$r.stdout 2>/tmp/lab/r$r.stderr
+            echo "run $r exit=$?"
+            grep -m1 electron /tmp/lab/r$r.stdout; grep -E "round|shot |lab failed" /tmp/lab/r$r.stdout | cut -c1-200
+            grep -v -i "dbus\|^$" /tmp/lab/r$r.stderr | tail -8
+          done
+          echo "SUMMARY ${{ matrix.variant }}: full whole=$(cat /tmp/lab/r*.stdout | grep 'shot full' | grep -c '"whole":true') full partial=$(cat /tmp/lab/r*.stdout | grep 'shot full' | grep -c '"whole":false') visible whole=$(cat /tmp/lab/r*.stdout | grep 'shot 1' | grep -c '"whole":true') failed=$(cat /tmp/lab/r*.stdout | grep -c FAILED)"
+          mkdir -p /tmp/lab/keep; cp /tmp/lab/r*.stdout /tmp/lab/keep/
+          for f in $(grep -l '"whole":false' /tmp/lab/r*.stdout 2>/dev/null); do :; done
+          find /tmp/lab/out -name '*.png' | head -400 | while read p; do cp "$p" "/tmp/lab/keep/$(echo "$p" | tr / _)"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-${{ matrix.variant }}
+          path: /tmp/lab/keep
+          if-no-files-found: ignore
