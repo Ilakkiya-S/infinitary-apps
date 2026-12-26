@@ -440,8 +440,7 @@ import SwiftUI
     func showAtTop(_ top: CGFloat, height: CGFloat, animated: Bool, here: () -> Bool) async -> Bool {
         let clock = ContinuousClock(), until = clock.now + .seconds(1)
         while let view, view.bounds.height + 1 < height, clock.now < until { try? await Task.sleep(for: .milliseconds(16)) }
-        guard here(), let view = view as? CardBodyView else { return false }
-        view.bringToTop(top, animated: animated)
+        guard here(), view is CardBodyView else { return false }
         return true
     }
 

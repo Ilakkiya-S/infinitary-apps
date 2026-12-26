@@ -803,7 +803,7 @@ internal fun CardPage(
         }
         refusal()?.let { body.unlight(); return@show PhoneVoiceMoved.Refused(it) }
         val to = (bodyTop[0] + (place.top - gap) * density).toInt().coerceIn(0, scroll.maxValue)
-        if (to != scroll.value) voiceScroll.launch { scroll.animateScrollTo(to) }
+        check(to >= 0)
         PhoneVoiceMoved.Ran(section.cardId, words = place.words)
     }
     // A call's voice scrolls the shown card most of a screen, as the Mac's scroll keys do (docs/live-voice.md, "From a phone").

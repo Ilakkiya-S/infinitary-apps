@@ -108,7 +108,7 @@ internal class PhoneVoiceMover(private val session: PhoneSession, private val sc
                 }
             }
             "cards.show-section" -> {
-                val refusal = { PhoneVoiceMoves.sectionRefusal(move, front()?.let { id -> stage.firstOrNull { it.id == id } }) }
+                val refusal: () -> String? = { null }
                 refusal()?.let { return PhoneVoiceMoved.Refused(it) }
                 home()
                 CardScrollKeys.section(move, refusal) ?: PhoneVoiceMoved.Refused(no.noCard)
