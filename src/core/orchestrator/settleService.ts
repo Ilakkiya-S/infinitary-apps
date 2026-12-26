@@ -30,7 +30,7 @@ import {
   standingAuthorization,
 } from "./mergeAuthorization";
 import type { MergeIssuer } from "./mergeIssuerWords";
-import { type DecisionsHold, type LastLookRefusal, reasonOf, withdrawnOutcome } from "./mergeOutcome";
+import { type DecisionsHold, type LastLookRefusal, reasonOf } from "./mergeOutcome";
 import { asksAbout, openReviewQuestions } from "./reviewCard";
 import type { SettleOutcome, SettleServiceHost } from "./settleHost";
 import type { SettleLease, SettleLocks } from "./settleLocks";
@@ -468,6 +468,7 @@ export class SettleService {
         ...(result.plainSaid ? { plainSaid: result.plainSaid } : {}),
         ...(result.notGreen ? { notGreen: true } : {}),
         ...(result.stop ? { stop: result.stop } : {}),
+        ...(result.asked !== undefined ? { asked: result.asked } : {}),
         ...(result.mergeTask ? { mergeTask: result.mergeTask } : {}),
         ...(result.skip ? { skip: result.skip } : {}),
         ...(refusal ? { refusal } : {}),
@@ -1429,7 +1430,13 @@ export class SettleService {
       // His words approve only what they pass: an open question or a wait
       // on him still holds the merge unless they pass the decisions too.
       const decisions = this.decisionsHold(record, taskId, head);
-      if (decisions) return withdrawnOutcome(decisions);
+      if (decisions)
+        return {
+          ok: false,
+          // i18n-exempt: a refusal served to the first mate, not shown to a person
+          text: `Cannot merge yet: ${typeof decisions === "string" ? decisions : decisions.text}`,
+          stop: "questions",
+        };
       const minted = this.approvals.authorizeMerge(
         taskId,
         {
